@@ -18,12 +18,23 @@ final class StatsView: NSView {
     var onExit: () -> Void = {}
     var onActivityMonitor: () -> Void = {}
     var onQuit: () -> Void = {}
+    var onLoginToggle: (Bool) -> Void = { _ in }
+
+    // "Open at login" works only once the app is in an Applications folder, so it isn't tied to a
+    // disk image or a download folder.
+    func setLogin(on: Bool, available: Bool) {
+        loginBox.state = on ? .on : .off
+        loginBox.isEnabled = available
+        loginBox.toolTip = available ? nil : "Move MenuStats to your Applications folder first"
+    }
+
+    private lazy var loginBox = FirstClickButton(checkboxWithTitle: "Open at login", target: self, action: #selector(loginToggled))
 
     private let width: CGFloat = 300
     private let pad: CGFloat = 16
     private let chartH: CGFloat = 34
     private let barH: CGFloat = 6
-    private let footerH: CGFloat = 14 + 1 + 10 + 24  // gap, divider, gap, buttons
+    private let footerH: CGFloat = 14 + 1 + 10 + 20 + 10 + 24  // gap, divider, gap, checkbox, gap, buttons
 
     override var isFlipped: Bool { true }
 
@@ -46,6 +57,10 @@ final class StatsView: NSView {
         quit.frame = NSRect(x: width - pad - qw, y: y, width: qw, height: 24)
         addSubview(monitor)
         addSubview(quit)
+
+        loginBox.font = .systemFont(ofSize: 12)
+        loginBox.frame = NSRect(x: pad, y: y - 10 - 20, width: width - pad * 2, height: 20)
+        addSubview(loginBox)
     }
 
     required init?(coder: NSCoder) { fatalError("not used") }
@@ -64,6 +79,7 @@ final class StatsView: NSView {
 
     @objc private func activityMonitorTapped() { onActivityMonitor() }
     @objc private func quitTapped() { onQuit() }
+    @objc private func loginToggled() { onLoginToggle(loginBox.state == .on) }
 
     override func mouseExited(with event: NSEvent) { onExit() }
 

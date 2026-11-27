@@ -37,6 +37,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private var pinned = false  // opened by a click: stays until a click elsewhere
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        // Opening it again (from Finder, say) while it already runs would add a second item.
+        if let id = Bundle.main.bundleIdentifier,
+           NSRunningApplication.runningApplications(withBundleIdentifier: id).contains(where: { $0 != .current }) {
+            NSApp.terminate(nil)
+            return
+        }
+        setUpLoginOnFirstRun()
+
         if let button = item.button {
             button.imagePosition = .imageOnly
             button.target = self
@@ -217,6 +225,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         }
         panel.onActivityMonitor = { [weak self] in self?.openActivityMonitor() }
         panel.onQuit = { NSApp.terminate(nil) }
+        panel.onLoginToggle = { [weak self] on in
+            self?.setOpensAtLogin(on)
+            self?.refreshLoginBox()
+        }
         // A click on the item lands in Control Center, so it arrives as a click in another app: that is how
         // we see it. Global mouse-moved events don't arrive on macOS 26, so hover is found by polling.
         clickMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
@@ -301,6 +313,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
 
     private func showPopover(at rect: NSRect) {
         updatePanel()
+        refreshLoginBox()
         anchor.setFrame(rect, display: false)
         anchor.orderFrontRegardless()
         guard let view = anchor.contentView else { return }
@@ -333,6 +346,50 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     func popoverDidClose(_ notification: Notification) {
         pinned = false
         anchor.orderOut(nil)
+    }
+
+    // MARK: Open at login
+
+    // A per-user launch agent: works on every supported macOS and needs no signing. install.sh writes
+    // the same file, so both ways of installing agree on whether it opens at login.
+    private let loginLabel = "io.github.misbahurbd.menustats"
+    private var loginPlist: URL {
+        FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/LaunchAgents/\(loginLabel).plist")
+    }
+
+    private var inApplicationsFolder: Bool {
+        let path = Bundle.main.bundlePath
+        let home = FileManager.default.homeDirectoryForCurrentUser.path
+        return path.hasPrefix("/Applications/") || path.hasPrefix(home + "/Applications/")
+    }
+
+    private var opensAtLogin: Bool {
+        guard let plist = NSDictionary(contentsOf: loginPlist), let args = plist["ProgramArguments"] as? [String] else { return false }
+        return args.first == Bundle.main.executablePath
+    }
+
+    private func setOpensAtLogin(_ on: Bool) {
+        if on {
+            guard inApplicationsFolder, let exe = Bundle.main.executablePath else { return }
+            try? FileManager.default.createDirectory(at: loginPlist.deletingLastPathComponent(), withIntermediateDirectories: true)
+            let plist: NSDictionary = ["Label": loginLabel, "ProgramArguments": [exe], "RunAtLoad": true,
+                                       "LimitLoadToSessionType": "Aqua"]
+            plist.write(to: loginPlist, atomically: true)
+        } else {
+            try? FileManager.default.removeItem(at: loginPlist)
+        }
+    }
+
+    // First launch from an Applications folder turns "Open at login" on; after that it's the user's choice.
+    private func setUpLoginOnFirstRun() {
+        let key = "loginItemConfigured"
+        guard inApplicationsFolder, !UserDefaults.standard.bool(forKey: key) else { return }
+        if !opensAtLogin { setOpensAtLogin(true) }
+        UserDefaults.standard.set(true, forKey: key)
+    }
+
+    private func refreshLoginBox() {
+        panel.setLogin(on: opensAtLogin, available: inApplicationsFolder)
     }
 
     private func updatePanel() {

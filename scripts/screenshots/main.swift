@@ -120,6 +120,7 @@ func statusItem(_ metrics: [Metric], maxX: CGFloat, in bar: NSRect, highlighted:
 func popoverContent(_ snapshot: StatsView.Snapshot, _ appearance: NSAppearance) -> NSBitmapImageRep {
     let view = StatsView()
     view.snapshot = snapshot
+    view.setLogin(on: true, available: true)
     let window = NSWindow(contentRect: view.bounds, styleMask: .borderless, backing: .buffered, defer: false)
     window.appearance = appearance
     window.contentView = view
@@ -169,7 +170,7 @@ func popover(_ snapshot: StatsView.Snapshot, _ appearance: NSAppearance, top: CG
 
 // Hero: the menu bar with the item hovered and its popover open.
 for (appearance, suffix) in [(light, "light"), (dark, "dark")] {
-    let size = NSSize(width: 640, height: 420)
+    let size = NSSize(width: 640, height: 452)
     canvas(size, "hero-\(suffix).png") {
         appearance.performAsCurrentDrawingAppearance {
             let isDark = appearance === dark
@@ -215,7 +216,7 @@ for (appearance, suffix) in [(light, "light"), (dark, "dark")] {
 // The popover in light and dark, side by side.
 do {
     let half: CGFloat = 400
-    let size = NSSize(width: half * 2, height: 440)
+    let size = NSSize(width: half * 2, height: 468)
     canvas(size, "themes.png") {
         for (i, appearance) in [light, dark].enumerated() {
             appearance.performAsCurrentDrawingAppearance {
