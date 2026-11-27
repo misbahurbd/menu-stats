@@ -1,6 +1,6 @@
 #!/bin/sh
 # Builds MenuStats on this Mac and starts it now and at every login.
-# Run it again to update after changing main.swift.
+# Run it again to update after a git pull or a change under Sources/.
 set -e
 cd "$(dirname "$0")"
 
@@ -18,7 +18,7 @@ fi
 
 echo "Building $NAME (about a minute)..."
 mkdir -p "$APP/Contents/MacOS"
-xcrun swiftc -O -target "$(uname -m)-apple-macos12.0" main.swift -o "$APP/Contents/MacOS/$NAME"
+xcrun swiftc -O -target "$(uname -m)-apple-macos12.0" Sources/*.swift -o "$APP/Contents/MacOS/$NAME"
 cat > "$APP/Contents/Info.plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
