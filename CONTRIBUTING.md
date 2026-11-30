@@ -22,6 +22,7 @@ Thanks for helping. Bug reports, ideas and pull requests are all welcome.
 
 - **No dependencies.** MenuStats uses only Apple's frameworks, so anyone can build it with the command line tools.
 - **No permissions.** Don't add anything that needs Accessibility, Screen Recording or network access.
-- **Stay light.** It runs all day: read only what's shown, redraw only when something changes, and keep work out of the one-second tick.
+- **Stay light.** It runs all day: read only what's shown, redraw only when something changes, and keep anything slower than a syscall out of the 2-second tick. Details only the popover shows are read only while it is open. Check a change with `ps -o time= -p <pid>` over a few minutes, before and after.
+- **Same conventions everywhere.** Use the helpers in `Sources/Model.swift`: percentages are the share in use, capacities read Used, Available and Total, and orange and red appear only at a level worth acting on.
 - **Match the system.** Use system colours and fonts so it looks right in light and dark mode.
 - **Plain comments.** Explain why, not what; follow the style in the existing files.
