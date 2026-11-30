@@ -18,8 +18,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private var pressureSource: DispatchSourceMemoryPressure?
     private var batterySource: CFRunLoopSource?
     private var battery: Battery?
-    private var shown: [Metric] = []  // what the menu bar image shows now
-    private var lastRedraw = -Double.infinity
+    private var prefs = Preferences.load()
+    private var shown: [Metric]?  // what the menu bar image shows now
+    private var shownCPU: Int?  // CPU percent the item shows, and since when
+    private var shownCPUAt = -Double.infinity
 
     // Hover popover. Since macOS 26 Control Center draws a copy of the item in each display's menu bar,
     // so the button never sees the mouse: hover is found from the pointer position instead, and the
@@ -100,29 +102,58 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
                                            configuration: NSWorkspace.OpenConfiguration())
     }
 
+    // Only what the menu bar or the popover shows is read; hiding a metric in Settings stops its reads.
+    private var needsCPU: Bool { prefs.cpu || prefs.sections.contains(.cpu) }
+    private var needsMemory: Bool { !prefs.memory.isEmpty || prefs.sections.contains(.memory) }
+    private var needsDisk: Bool { !prefs.disk.isEmpty || prefs.sections.contains(.disk) }
+    private var needsNetwork: Bool { prefs.sections.contains(.network) }
+
     private func tick() {
         let now = ProcessInfo.processInfo.systemUptime
         let open = popover.isShown
-        sampler.readCPU()
-        sampler.readMemory()
-        sampler.readNetwork(at: now)
+        if needsCPU { sampler.readCPU() }
+        if needsMemory { sampler.readMemory() }
+        if needsNetwork { sampler.readNetwork(at: now) }
         // Disk space changes slowly: every 10 s in the background, purgeable space once a minute.
-        if now - lastPurgeable >= 60 {
-            sampler.readPurgeable()
-            lastPurgeable = now
+        if needsDisk {
+            if now - lastPurgeable >= 60 {
+                sampler.readPurgeable()
+                lastPurgeable = now
+            }
+            if open || now - lastDisk >= 10 {
+                sampler.readDisk()
+                lastDisk = now
+            }
         }
-        if open || now - lastDisk >= 10 {
-            sampler.readDisk()
-            lastDisk = now
-        }
-        if sampler.cpuReady { cpuHistory.add(now, sampler.cpu) }
-        if let down = sampler.netDown, let up = sampler.netUp { netHistory.add(now, down, up) }
+        if needsCPU && sampler.cpuReady { cpuHistory.add(now, sampler.cpu) }
+        if needsNetwork, let down = sampler.netDown, let up = sampler.netUp { netHistory.add(now, down, up) }
         render()
         if open {
-            sampler.readCores()
-            sampler.readDiskIO(at: now)
+            readDetail(at: now)
             updatePanel()
         }
+    }
+
+    // Popover-only readings, for the sections it shows.
+    private func readDetail(at now: Double) {
+        if prefs.sections.isSuperset(of: [.cpu, .cores]) { sampler.readCores() }
+        if prefs.sections.contains(.disk) { sampler.readDiskIO(at: now) }
+    }
+
+    private func preferencesChanged(_ new: Preferences) {
+        let had = (needsCPU, needsNetwork)
+        prefs = new
+        prefs.save()
+        // A reading that was off has stale counters and a gap in its history: start it over.
+        if (!had.0 && needsCPU) || (!had.1 && needsNetwork) {
+            sampler.resetRates()
+            if !had.0 { cpuHistory.removeAll() }
+            if !had.1 { netHistory.removeAll() }
+        }
+        lastDisk = -.infinity
+        lastPurgeable = -.infinity
+        if popover.isShown { beginDetail() }  // a section turned on while open gets its readings now
+        tick()
     }
 
     // Memory pressure changes are pushed by the kernel, so the menu bar gauge recolors without polling.
@@ -141,31 +172,72 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     // MARK: Menu bar image
 
     private func render() {
-        let metrics = [
-            Metric(label: "CPU", fraction: sampler.cpuReady ? sampler.cpu : nil, level: .cpu(sampler.cpu)),
-            Metric(label: "RAM", fraction: sampler.ramFraction, level: .memory(pressure: pressure)),
-            Metric(label: "DISK", fraction: sampler.diskTotal > 0 ? sampler.diskFraction : nil, level: .disk(sampler.diskFraction)),
-        ]
-        // Redrawing the item is most of this app's cost (Control Center copies it to every display),
-        // so it only happens when a number or a color changes. At rest CPU wobbles a point between
-        // readings (4%, 5%, 4%), so a one-point CPU change alone waits up to 10 s: no flicker, half the redraws.
-        guard metrics != shown else { return }
-        let now = ProcessInfo.processInfo.systemUptime
-        if shown.count == metrics.count, metrics.dropFirst() == shown.dropFirst(), metrics[0].level == shown[0].level,
-           let new = metrics[0].percent, let old = shown[0].percent, abs(new - old) <= 1, now - lastRedraw < 10 {
-            return
+        var slots: [Metric] = []
+        if prefs.cpu {
+            // At rest CPU wobbles a point between readings (4%, 5%, 4%); redrawing for that is most of what
+            // this app would cost, so a one-point change waits up to 10 s. No flicker, half the redraws.
+            let now = ProcessInfo.processInfo.systemUptime
+            var cpu = sampler.cpuReady ? Int((sampler.cpu * 100).rounded()) : nil
+            if let c = cpu, let old = shownCPU, abs(c - old) <= 1, Level.cpu(Double(c) / 100) == Level.cpu(Double(old) / 100),
+               now - shownCPUAt < 10 {
+                cpu = old
+            }
+            if cpu != shownCPU {
+                shownCPU = cpu
+                shownCPUAt = now
+            }
+            slots.append(Metric(label: "CPU", value: cpu.map { "\($0)%" } ?? "–", widest: "100%",
+                                gauge: prefs.gauges ? (cpu ?? 0) : nil, level: .cpu(Double(cpu ?? 0) / 100)))
         }
-        shown = metrics
-        lastRedraw = now
-        item.button?.image = menuBarImage(metrics)
-        item.button?.setAccessibilityLabel(String(format: "CPU %@ used, memory %@ used, disk %@ used",
-                                                  metrics[0].value, metrics[1].value, metrics[2].value))
+        let ram = sampler.ramUsed, total = sampler.physicalRAM
+        slots += capacitySlots("RAM", prefs.memory, fraction: sampler.ramFraction, level: .memory(pressure: pressure),
+                               used: Double(ram), available: Double(total > ram ? total - ram : 0), binary: true)
+        if sampler.diskTotal > 0 {
+            slots += capacitySlots("DISK", prefs.disk, fraction: sampler.diskFraction, level: .disk(sampler.diskFraction),
+                                   used: Double(sampler.diskUsed), available: Double(sampler.diskAvailable), binary: false)
+        }
+
+        // Redrawing the item is most of this app's cost (Control Center copies it to every display),
+        // so it only happens when a shown number or color changes.
+        guard slots != shown else { return }
+        shown = slots
+        guard let button = item.button else { return }
+        if slots.isEmpty {
+            // Nothing chosen for the menu bar: a symbol keeps the item there, to hover for the popover.
+            button.image = NSImage(systemSymbolName: "chart.bar.xaxis", accessibilityDescription: "MenuStats")
+            button.setAccessibilityLabel("MenuStats")
+        } else {
+            button.image = menuBarImage(slots)
+            button.setAccessibilityLabel(slots.map { "\($0.label) \($0.value)" }.joined(separator: ", "))
+        }
+    }
+
+    // One slot per chosen reading, in a fixed order; the first carries the gauge.
+    private func capacitySlots(_ name: String, _ readings: Set<Preferences.Reading>, fraction: Double, level: Level,
+                               used: Double, available: Double, binary: Bool) -> [Metric] {
+        let percent = Int((min(max(fraction, 0), 1) * 100).rounded())
+        var slots: [Metric] = []
+        for r in Preferences.Reading.allCases where readings.contains(r) {
+            let gauge = prefs.gauges && slots.isEmpty ? percent : nil
+            switch r {
+            case .percent:
+                slots.append(Metric(label: name, value: "\(percent)%", widest: "100%", gauge: gauge, level: level))
+            case .used:
+                slots.append(Metric(label: name + " USED", value: Format.short(used, binary: binary), widest: "88.8G",
+                                    gauge: gauge, level: level))
+            case .available:
+                slots.append(Metric(label: name + " FREE", value: Format.short(available, binary: binary), widest: "88.8G",
+                                    gauge: gauge, level: level))
+            }
+        }
+        return slots
     }
 
     // MARK: Hover popover
 
     private func setUpPopover() {
         panel.showsBattery = Sampler.hasBattery
+        panel.preferences = prefs
         let vc = NSViewController()
         vc.view = panel
         popover.contentViewController = vc
@@ -190,6 +262,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         panel.onLoginToggle = { [weak self] on in
             self?.setOpensAtLogin(on)
             self?.refreshLoginBox()
+        }
+        panel.onPreferencesChanged = { [weak self] p in self?.preferencesChanged(p) }
+        panel.onResize = { [weak self] in
+            guard let self else { return }
+            self.popover.contentSize = self.panel.fittingSize
+        }
+        // Settings take a few clicks: keep the popover open until a click elsewhere.
+        panel.onSettingsShown = { [weak self] in
+            guard let self else { return }
+            self.pendingClose?.cancel()
+            self.pendingClose = nil
+            self.pinned = true
         }
         // A click on the item lands in Control Center, so it arrives as a click in another app: that is how
         // we see it. Global mouse-moved events don't arrive on macOS 26, so hover is found by polling.
@@ -343,6 +427,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     func popoverDidClose(_ notification: Notification) {
         pinned = false
         anchor.orderOut(nil)
+        panel.showStats()
         endDetail()
     }
 
@@ -350,13 +435,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     // The first fresh numbers come half a second after opening, once the rates have a baseline.
     private func beginDetail() {
         sampler.resetDetailRates()
-        sampler.readCores()
-        sampler.readDiskIO(at: ProcessInfo.processInfo.systemUptime)
-        if Sampler.hasBattery {
+        readDetail(at: ProcessInfo.processInfo.systemUptime)
+        if Sampler.hasBattery && prefs.sections.contains(.battery) {
             battery = Sampler.readBattery()
             battery?.cycles = Sampler.batteryCycles()
         }
-        if let source = batterySource { CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes) }
+        if prefs.sections.contains(.battery), let source = batterySource { CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes) }
         if timer != nil { schedule(every: openInterval, firstIn: 0.5) }
     }
 
@@ -431,7 +515,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         s.memUsed = Double(sampler.ramUsed)
         s.memTotal = Double(sampler.physicalRAM)
         s.swap = Double(sampler.swapUsed())
-        s.compressed = Double(sampler.compressed)
         s.pressure = pressure
         s.diskUsed = Double(sampler.diskUsed)
         s.diskTotal = Double(sampler.diskTotal)

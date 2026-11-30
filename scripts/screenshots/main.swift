@@ -18,10 +18,23 @@ struct Sample {
     var load: Double, swap: Double, pressure: Int32
 
     var diskFraction: Double { diskUsed / diskTotal }
+    func pct(_ f: Double) -> Int { Int((f * 100).rounded()) }
+    // The default menu bar: the share in use for each metric.
     var metrics: [Metric] {
-        [Metric(label: "CPU", fraction: cpu, level: .cpu(cpu)),
-         Metric(label: "RAM", fraction: ram / ramTotal, level: .memory(pressure: pressure)),
-         Metric(label: "DISK", fraction: diskFraction, level: .disk(diskFraction))]
+        [Metric(label: "CPU", value: "\(pct(cpu))%", widest: "100%", gauge: pct(cpu), level: .cpu(cpu)),
+         Metric(label: "RAM", value: "\(pct(ram / ramTotal))%", widest: "100%", gauge: pct(ram / ramTotal), level: .memory(pressure: pressure)),
+         Metric(label: "DISK", value: "\(pct(diskFraction))%", widest: "100%", gauge: pct(diskFraction), level: .disk(diskFraction))]
+    }
+    // Customized in Settings: memory used and available, disk available.
+    var customMetrics: [Metric] {
+        let gib = 1_073_741_824.0, gb = 1_000_000_000.0
+        return [Metric(label: "CPU", value: "\(pct(cpu))%", widest: "100%", gauge: pct(cpu), level: .cpu(cpu)),
+                Metric(label: "RAM USED", value: Format.short(ram * gib, binary: true), widest: "88.8G", gauge: pct(ram / ramTotal),
+                       level: .memory(pressure: pressure)),
+                Metric(label: "RAM FREE", value: Format.short((ramTotal - ram) * gib, binary: true), widest: "88.8G", gauge: nil,
+                       level: .memory(pressure: pressure)),
+                Metric(label: "DISK FREE", value: Format.short((diskTotal - diskUsed) * gb), widest: "88.8G", gauge: pct(diskFraction),
+                       level: .disk(diskFraction))]
     }
 
     var snapshot: StatsView.Snapshot {
@@ -46,7 +59,7 @@ struct Sample {
         }
         s.netDown = s.netHistory.points.last?.a; s.netUp = s.netHistory.points.last?.b
         s.memUsed = ram * gib; s.memTotal = ramTotal * gib
-        s.swap = swap * gib; s.compressed = ram * 0.18 * gib; s.pressure = pressure
+        s.swap = swap * gib; s.pressure = pressure
         s.diskUsed = diskUsed * gb; s.diskTotal = diskTotal * gb
         s.diskRead = 3_200_000; s.diskWrite = 840_000
         s.battery = Battery(charge: 0.78, charging: false, onAC: false, charged: false, minutes: 312, cycles: 214)
@@ -132,11 +145,18 @@ func statusItem(_ metrics: [Metric], maxX: CGFloat, in bar: NSRect, highlighted:
 }
 
 // The real popover content view, rendered with its buttons.
-func popoverContent(_ snapshot: StatsView.Snapshot, _ appearance: NSAppearance) -> NSBitmapImageRep {
+func popoverContent(_ snapshot: StatsView.Snapshot, _ appearance: NSAppearance, settings: Bool = false) -> NSBitmapImageRep {
     let view = StatsView()
     view.showsBattery = true
     view.snapshot = snapshot
     view.setLogin(on: true, available: true)
+    if settings {
+        var p = Preferences()
+        p.memory = [.percent, .used, .available]
+        p.disk = [.available]
+        view.preferences = p
+        view.showSettings()
+    }
     let window = NSWindow(contentRect: view.bounds, styleMask: .borderless, backing: .buffered, defer: false)
     window.appearance = appearance
     window.contentView = view
@@ -150,9 +170,10 @@ func popoverContent(_ snapshot: StatsView.Snapshot, _ appearance: NSAppearance) 
 }
 
 // Popover chrome (shadow, rounded body, arrow) around the content, arrow pointing at arrowX.
-func popover(_ snapshot: StatsView.Snapshot, _ appearance: NSAppearance, top: CGFloat, centerX: CGFloat, arrowX: CGFloat?) {
+func popover(_ snapshot: StatsView.Snapshot, _ appearance: NSAppearance, top: CGFloat, centerX: CGFloat, arrowX: CGFloat?,
+             settings: Bool = false) {
     let isDark = appearance.name == .darkAqua
-    let content = popoverContent(snapshot, appearance)
+    let content = popoverContent(snapshot, appearance, settings: settings)
     let arrowH: CGFloat = 9, arrowW: CGFloat = 20
     let body = NSRect(x: centerX - content.size.width / 2, y: top + arrowH, width: content.size.width, height: content.size.height)
     let path = NSBezierPath(roundedRect: body, xRadius: 12, yRadius: 12)
@@ -186,7 +207,7 @@ func popover(_ snapshot: StatsView.Snapshot, _ appearance: NSAppearance, top: CG
 
 // Hero: the menu bar with the item hovered and its popover open.
 for (appearance, suffix) in [(light, "light"), (dark, "dark")] {
-    let size = NSSize(width: 640, height: 780)
+    let size = NSSize(width: 640, height: 600)
     canvas(size, "hero-\(suffix).png") {
         appearance.performAsCurrentDrawingAppearance {
             let isDark = appearance === dark
@@ -206,6 +227,7 @@ let states: [(String, Sample)] = [
     ("Idle", Sample(cpu: 0.04, cpuUser: 0.03, ram: 7.8, diskUsed: 245.3, load: 0.6, swap: 0, pressure: 1)),
     ("Building", Sample(cpu: 0.81, cpuUser: 0.62, ram: 12.6, diskUsed: 451.0, load: 9.1, swap: 0.8, pressure: 1)),
     ("Heavy test run", Sample(cpu: 0.97, cpuUser: 0.71, ram: 15.2, diskUsed: 474.6, load: 24.8, swap: 5.1, pressure: 4)),
+    ("Used and free (Settings)", typical),
 ]
 for (appearance, suffix) in [(light, "light"), (dark, "dark")] {
     let rowH: CGFloat = 34, gap: CGFloat = 12, pad: CGFloat = 20
@@ -223,24 +245,24 @@ for (appearance, suffix) in [(light, "light"), (dark, "dark")] {
                                                             .foregroundColor: NSColor.labelColor]
                 let ts = (title as NSString).size(withAttributes: attrs)
                 (title as NSString).draw(at: NSPoint(x: row.minX + 14, y: row.midY - ts.height / 2), withAttributes: attrs)
-                statusItem(sample.metrics, maxX: row.maxX - 6, in: row, highlighted: false)
+                statusItem(i == states.count - 1 ? sample.customMetrics : sample.metrics, maxX: row.maxX - 6, in: row, highlighted: false)
             }
         }
     }
 }
 
-// The popover in light and dark, side by side.
-do {
-    let half: CGFloat = 400
-    let size = NSSize(width: half * 2, height: 744)
-    canvas(size, "themes.png") {
+// The popover in light and dark side by side, and its settings page.
+for (name, settings, height) in [("themes.png", false, 560.0), ("settings.png", true, 390.0)] {
+    let half: CGFloat = 420
+    let size = NSSize(width: half * 2, height: height)
+    canvas(size, name) {
         for (i, appearance) in [light, dark].enumerated() {
             appearance.performAsCurrentDrawingAppearance {
                 let rect = NSRect(x: CGFloat(i) * half, y: 0, width: half, height: size.height)
                 NSGraphicsContext.saveGraphicsState()
                 rect.clip()
                 wallpaper(rect, dark: i == 1)
-                popover(typical.snapshot, appearance, top: 21, centerX: rect.midX, arrowX: nil)
+                popover(typical.snapshot, appearance, top: 21, centerX: rect.midX, arrowX: nil, settings: settings)
                 NSGraphicsContext.restoreGraphicsState()
             }
         }

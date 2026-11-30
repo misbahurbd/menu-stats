@@ -5,7 +5,7 @@
 # MenuStats
 
 **CPU, memory and disk in one compact macOS menu bar item.**<br>
-Hover it for CPU, memory, disk, network and battery details. Free, open source, and about 0.3% CPU.
+Hover it for CPU, memory, disk, network and battery details. Free, open source, and well under 0.5% CPU.
 
 [![Download](https://img.shields.io/github/v/release/misbahurbd/menu-stats?label=download&color=2ea44f)](https://github.com/misbahurbd/menu-stats/releases/latest)
 [![macOS 12+](https://img.shields.io/badge/macOS-12%2B-000000?logo=apple&logoColor=white)](#install)
@@ -24,10 +24,11 @@ Hover it for CPU, memory, disk, network and battery details. Free, open source, 
 - **Three readings in one item.** CPU, memory and disk, each as the share in use with a slim gauge that matches the number, without filling your menu bar.
 - **Warns before trouble.** A gauge turns orange or red only when it's worth acting on: busy CPU, memory pressure, or a nearly full disk.
 - **Hover for details.** A popover shows two minutes of CPU history, per-core load, memory pressure and swap, disk read/write, network speed, battery state and cycle count. Every capacity reads the same way: used, available, total.
-- **Click to keep it open.** It stays until you click elsewhere, with Activity Monitor and Quit buttons and an "Open at login" switch.
+- **Your choice of numbers.** In Settings, show memory and disk as % used, GB used, GB available, or any mix; hide CPU or the gauges; and pick which popover sections appear. Anything hidden is no longer read.
+- **Click to keep it open.** It stays until you click elsewhere, with Settings, Activity Monitor and Quit buttons.
 - **Light and dark.** It follows your menu bar and system appearance.
 - **Works on every display.** It hovers and opens on whichever screen you use.
-- **Light on your Mac.** About 0.3% of one core and 15 MB of memory. It reads every 2 seconds, redraws only when a number changes, reads popover-only details only while the popover is open, and pauses while the screen sleeps.
+- **Light on your Mac.** Well under 0.5% of one core and about 15 MB of memory. It reads every 2 seconds, redraws only when a number changes, reads popover-only details only while the popover is open, and pauses while the screen sleeps.
 - **Private.** No network access, no analytics, and it needs no permissions.
 
 ## Install
@@ -60,15 +61,15 @@ Click MenuStats in the menu bar, click **Quit**, then download the new `.dmg` an
 
 ### Uninstall
 
-Click MenuStats in the menu bar, untick **Open at login**, click **Quit**, then drag **MenuStats** from Applications to the Trash.
+Click MenuStats in the menu bar, click the gear, untick **Open at login**, click **Quit**, then drag **MenuStats** from Applications to the Trash.
 
 ## Usage
 
-Each reading has a gauge on its left and a small label over its value. All three show how much is in use, so 80% always means 80% full.
+Each reading has a gauge on its left and a small label over its value. By default all three show how much is in use, so 80% always means 80% full; [Settings](#settings) can show sizes instead.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/states-dark.png">
-  <img src="docs/images/states-light.png" width="520" alt="The MenuStats item when idle, while building, and during a heavy test run, with its gauges turning orange and red">
+  <img src="docs/images/states-light.png" width="520" alt="The MenuStats item when idle, while building, and during a heavy test run, with its gauges turning orange and red, and set to show memory used and free and disk free">
 </picture>
 
 | Reading | Orange: worth a look | Red: near the limit |
@@ -81,15 +82,32 @@ RAM follows memory pressure rather than the percentage, because macOS deliberate
 
 - **Hover** over the item to open the popover. It closes when the pointer leaves, and you can move onto it without it closing.
 - **Click** the item to keep the popover open. Click anywhere else, or click the item again, to close it.
-- **Open at login** in the popover turns starting with your Mac on or off.
+- **The gear** at the bottom of the popover opens [Settings](#settings).
 
 <p align="center">
   <img src="docs/images/themes.png" width="720" alt="The MenuStats popover in light and dark appearance">
 </p>
 
+## Settings
+
+Click the gear at the bottom of the popover. Changes apply at once and are remembered.
+
+<p align="center">
+  <img src="docs/images/settings.png" width="720" alt="MenuStats settings in light and dark: what the menu bar shows for CPU, memory and disk, gauges, popover sections, and Open at login">
+</p>
+
+| Setting | What it does |
+| --- | --- |
+| **Menu Bar: CPU, Memory, Disk** | Tick any of **% used**, **Used** and **Available**. Each one ticked gets its own slot, labelled `RAM`, `RAM USED`, `RAM FREE`, `DISK FREE` and so on. Untick all three to hide that metric |
+| **Gauges** | The slim bar before each metric, always showing the share in use |
+| **Popover sections** | Which of CPU, per-core load, Memory, Disk, Network and Battery the popover shows |
+| **Open at login** | Starts MenuStats when you log in |
+
+Nothing ticked for the menu bar leaves a small chart symbol, so you can still hover it for the popover. Hidden metrics and sections are no longer read at all, which makes MenuStats lighter still.
+
 ## What the numbers mean
 
-Every section of the popover is laid out the same way: a title with the share in use, a bar (for how full something is) or a chart (for activity over the last two minutes), and labelled values underneath. Capacities always read **Used**, **Available** and **Total**, and used + available = total.
+Every section of the popover is laid out the same way: a title with a bar showing how full it is and the share in use, a chart where activity over the last two minutes matters (CPU, network), and labelled values underneath. Capacities always read **Used**, **Available** and **Total**, and used + available = total.
 
 | Section | Values | Matches |
 | --- | --- | --- |
@@ -97,8 +115,8 @@ Every section of the popover is laid out the same way: a title with the share in
 | | **Thermal** is macOS's thermal state: at "Serious" or "Critical" your Mac slows itself down to cool. **Uptime** includes time asleep | `uptime` |
 | **Memory** | **Used** is app memory, wired and compressed memory. **Available** is the rest, cached files included. **Pressure** is how hard macOS is working to find memory, and **Swap** is memory written to disk because RAM is full: growing swap makes your Mac slow | Activity Monitor's Memory tab |
 | **Disk** | Space on your startup disk, counting space macOS can free up (purgeable) as available. **Read** and **Write** are current disk activity across all disks | Finder's "available" |
-| **Network** | **Download** and **Upload** speed over Wi-Fi and Ethernet; the chart shows download above the line and upload below, and **Peak** is the top of its scale | Activity Monitor's Network tab |
-| **Battery** | Charge, status, time until full or empty, and **Cycles**, the charge cycle count. Shown only on Macs with a battery | System Information |
+| **Network** | **Down** and **Up** speed over Wi-Fi and Ethernet; the chart shows download above the line and upload below, and **Peak** is the top of its scale | Activity Monitor's Network tab |
+| **Battery** | Charge, status with time until full or empty, and **Cycles**, the charge cycle count. Shown only on Macs with a battery | System Information |
 
 Memory uses binary gigabytes (GiB), as Activity Monitor does. Disk and network use decimal units, as Finder does.
 
@@ -138,9 +156,10 @@ MenuStats is a small AppKit app in plain Swift, with no third-party code.
 | [`Sources/main.swift`](Sources/main.swift) | Starts the app as a menu bar-only (accessory) app |
 | [`Sources/AppDelegate.swift`](Sources/AppDelegate.swift) | Schedules readings, keeps the history, handles hover, click and "Open at login" |
 | [`Sources/Sampler.swift`](Sources/Sampler.swift) | Reads the numbers from the system |
-| [`Sources/Model.swift`](Sources/Model.swift) | Warning levels, chart history, and how numbers are written |
+| [`Sources/Model.swift`](Sources/Model.swift) | Warning levels, chart history, preferences, and how numbers are written |
 | [`Sources/MenuBarImage.swift`](Sources/MenuBarImage.swift) | Draws the menu bar item: gauges, labels and values |
 | [`Sources/StatsView.swift`](Sources/StatsView.swift) | Draws the popover: headers, bars, charts, values and controls |
+| [`Sources/SettingsView.swift`](Sources/SettingsView.swift) | The popover's settings page |
 
 - **Every 2 seconds** (every second while the popover is open): **CPU** from `host_statistics`, **memory** from `host_statistics64`, **network** from one small `sysctl` per active Wi-Fi or Ethernet interface. Together they take about 15 µs.
 - **Disk space** comes from `statfs` every 10 seconds; the purgeable part is slower to read (about 5 ms), so it's read once a minute.

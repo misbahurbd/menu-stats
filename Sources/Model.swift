@@ -66,10 +66,49 @@ struct Battery {
     var minutes: Int?  // to full while charging, to empty on battery; nil while macOS estimates
     var cycles: Int?
 
-    var status: String {
-        if charging { return "Charging" }
-        if !onAC { return "On battery" }
+    // "On battery, 5h 12m left", "Charging, 1h 5m to full", "Charged", "Not charging"
+    var summary: String {
+        let time = minutes.map { Format.duration(minutes: $0) }
+        if charging { return time.map { "Charging, \($0) to full" } ?? "Charging" }
+        if !onAC { return time.map { "On battery, \($0) left" } ?? "On battery" }
         return charged ? "Charged" : "Not charging"
+    }
+}
+
+// MARK: Preferences
+
+// What the menu bar item and the popover show, kept in UserDefaults.
+struct Preferences: Equatable {
+    // Ways a capacity can be shown in the menu bar; each one chosen gets its own slot, in this order.
+    enum Reading: String, CaseIterable { case percent, used, available }
+    enum Section: String, CaseIterable { case cpu, cores, memory, disk, network, battery }
+
+    var cpu = true
+    var memory: Set<Reading> = [.percent]
+    var disk: Set<Reading> = [.percent]
+    var gauges = true
+    var sections = Set(Section.allCases)
+
+    private static let defaults = UserDefaults.standard
+
+    static func load() -> Preferences {
+        var p = Preferences()
+        let d = defaults
+        if d.object(forKey: "menuBar.cpu") != nil { p.cpu = d.bool(forKey: "menuBar.cpu") }
+        if d.object(forKey: "menuBar.gauges") != nil { p.gauges = d.bool(forKey: "menuBar.gauges") }
+        if let m = d.stringArray(forKey: "menuBar.memory") { p.memory = Set(m.compactMap(Reading.init)) }
+        if let m = d.stringArray(forKey: "menuBar.disk") { p.disk = Set(m.compactMap(Reading.init)) }
+        if let hidden = d.stringArray(forKey: "popover.hidden") { p.sections.subtract(hidden.compactMap(Section.init)) }
+        return p
+    }
+
+    func save() {
+        let d = Self.defaults
+        d.set(cpu, forKey: "menuBar.cpu")
+        d.set(gauges, forKey: "menuBar.gauges")
+        d.set(memory.map(\.rawValue), forKey: "menuBar.memory")
+        d.set(disk.map(\.rawValue), forKey: "menuBar.disk")
+        d.set(Set(Section.allCases).subtracting(sections).map(\.rawValue), forKey: "popover.hidden")
     }
 }
 
@@ -77,7 +116,8 @@ struct Battery {
 
 // One way of writing each kind of number everywhere:
 //   percent  "42%"
-//   sizes    "11.4 GB", "245 GB", "512 MB": one decimal below 100, none above, no trailing ".0"
+//   sizes    "11.4 GB", "245 GB", "512 MB": one decimal below 100, none above, no trailing ".0";
+//            in the menu bar the same without the space and B: "11.4G"
 //            memory in binary units (as Activity Monitor), disk and network in decimal (as Finder)
 //   rates    a size per second, "1.2 MB/s"
 //   times    "3d 4h", "4h 12m", "12m"
@@ -98,6 +138,21 @@ enum Format {
         var s = String(format: v < 99.95 ? "%.1f" : "%.0f", v)
         if s.hasSuffix(".0") { s.removeLast(2) }
         return s + " " + units[i]
+    }
+
+    // The menu bar's short form: "11.4G", "245G", "1.2T", "512M".
+    static func short(_ n: Double, binary: Bool = false) -> String {
+        let base = binary ? 1024.0 : 1000.0
+        let units = ["K", "M", "G", "T", "P"]
+        var v = max(n, 0) / base
+        var i = 0
+        while v >= 999.5 && i < units.count - 1 {
+            v /= base
+            i += 1
+        }
+        var s = String(format: v < 99.95 ? "%.1f" : "%.0f", v)
+        if s.hasSuffix(".0") { s.removeLast(2) }
+        return s + units[i]
     }
 
     static func rate(_ bytesPerSecond: Double?) -> String {
