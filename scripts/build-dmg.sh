@@ -13,7 +13,8 @@ ln -s /Applications "$stage/Applications"
 cat > "$stage/How to install.txt" <<'EOF'
 1. Drag MenuStats into the Applications folder.
 2. Open MenuStats from Applications. It appears at the right of your menu bar
-   and opens at every login (you can turn that off in its popover).
+   and opens at every login (you can turn that off in its Settings: hover
+   or click MenuStats, then click the gear).
 
 If macOS says MenuStats "can't be opened" or "Apple could not verify" it:
 MenuStats is free and open source, so it isn't signed with a paid Apple
