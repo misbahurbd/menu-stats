@@ -2,7 +2,7 @@ import AppKit
 import Darwin
 import IOKit.ps
 
-final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate {
     private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     private let sampler = Sampler()
 
@@ -23,12 +23,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private var shownCPU: Int?  // CPU percent the item shows, and since when
     private var shownCPUAt = -Double.infinity
 
-    // Hover popover. Since macOS 26 Control Center draws a copy of the item in each display's menu bar,
+    // Hover panel. Since macOS 26 Control Center draws a copy of the item in each display's menu bar,
     // so the button never sees the mouse: hover is found from the pointer position instead, and the
-    // popover hangs from an invisible window placed over the copy being hovered.
-    private let popover = NSPopover()
+    // panel opens below the copy being hovered.
     private let panel = StatsView()
-    private let anchor = NSWindow(contentRect: .zero, styleMask: .borderless, backing: .buffered, defer: true)
+    private lazy var window = PanelWindow(content: panel)
+    private var anchorRect = NSRect.zero  // the item copy the panel hangs from
+    private var isOpen: Bool { window.isVisible }
     private var clickMonitor: Any?
     private var hoverTimer: Timer?
     private var hoverInterval: TimeInterval = 0
@@ -74,7 +75,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         cpuHistory.removeAll()
         netHistory.removeAll()
         tick()
-        schedule(every: popover.isShown ? openInterval : closedInterval)
+        schedule(every: isOpen ? openInterval : closedInterval)
         setHoverInterval(slowHover)
     }
 
@@ -110,7 +111,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
 
     private func tick() {
         let now = ProcessInfo.processInfo.systemUptime
-        let open = popover.isShown
+        let open = isOpen
         if needsCPU { sampler.readCPU() }
         if needsMemory { sampler.readMemory() }
         if needsNetwork { sampler.readNetwork(at: now) }
@@ -152,7 +153,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         }
         lastDisk = -.infinity
         lastPurgeable = -.infinity
-        if popover.isShown { beginDetail() }  // a section turned on while open gets its readings now
+        if isOpen { beginDetail() }  // a section turned on while open gets its readings now
         tick()
     }
 
@@ -163,7 +164,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             guard let self else { return }
             self.pressure = Sampler.memoryPressure()
             self.render()
-            if self.popover.isShown { self.updatePanel() }
+            if self.isOpen { self.updatePanel() }
         }
         source.resume()
         pressureSource = source
@@ -233,25 +234,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         return slots
     }
 
-    // MARK: Hover popover
+    // MARK: Hover panel
 
     private func setUpPopover() {
         panel.showsBattery = Sampler.hasBattery
         panel.preferences = prefs
-        let vc = NSViewController()
-        vc.view = panel
-        popover.contentViewController = vc
-        popover.contentSize = panel.fittingSize
-        popover.behavior = .applicationDefined  // opened and closed on hover
-        popover.animates = true
-        popover.delegate = self
-
-        anchor.isOpaque = false
-        anchor.backgroundColor = .clear
-        anchor.ignoresMouseEvents = true
-        anchor.level = .statusBar
-        anchor.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle]
-        anchor.isReleasedWhenClosed = false
 
         panel.onExit = { [weak self] in
             guard let self, !self.pinned else { return }
@@ -266,7 +253,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         panel.onPreferencesChanged = { [weak self] p in self?.preferencesChanged(p) }
         panel.onResize = { [weak self] in
             guard let self else { return }
-            self.popover.contentSize = self.panel.fittingSize
+            self.window.fitContent()
         }
         // Settings take a few clicks: keep the popover open until a click elsewhere.
         panel.onSettingsShown = { [weak self] in
@@ -299,7 +286,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         let cycles = battery?.cycles
         battery = Sampler.readBattery()
         battery?.cycles = cycles
-        if popover.isShown { updatePanel() }
+        if isOpen { updatePanel() }
     }
 
     // The button's own action, in case the click reaches it too; toggle() ignores the duplicate.
@@ -309,7 +296,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         let p = NSEvent.mouseLocation
         if let r = itemRectUnderPointer(), r.contains(p) {
             toggle()
-        } else if popover.isShown, !(panel.window?.frame.contains(p) ?? false) {
+        } else if isOpen, !window.frame.contains(p) {
             closePopover()
         }
     }
@@ -318,7 +305,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private func toggle() {
         guard Date().timeIntervalSince(lastToggle) > 0.3 else { return }
         lastToggle = Date()
-        if popover.isShown && pinned {
+        if isOpen && pinned {
             closePopover()
             return
         }
@@ -327,7 +314,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         pendingClose?.cancel()
         pendingClose = nil
         pinned = true
-        if popover.isShown { return }  // already open from hovering: now it stays
+        if isOpen { return }  // already open from hovering: now it stays
         if let r = itemRectUnderPointer() { showPopover(at: r) }
     }
 
@@ -361,7 +348,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private func pointerMoved() {
         let p = NSEvent.mouseLocation
         let screen = screenFrames.first(where: { NSMouseInRect(p, $0, false) })
-        let active = popover.isShown || pendingShow != nil || pendingClose != nil
+        let active = isOpen || pendingShow != nil || pendingClose != nil
         let nearTop = screen.map { p.y >= $0.maxY - 60 } ?? false
         let wasSlow = hoverInterval == slowHover
         setHoverInterval(!pinned && (active || nearTop) ? fastHover : slowHover)
@@ -374,14 +361,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         } else if pendingShow != nil {
             pendingShow?.cancel()
             pendingShow = nil
-        } else if popover.isShown, !(panel.window?.frame.contains(p) ?? false) {
+        } else if isOpen, !window.frame.contains(p) {
             scheduleClose()
         }
     }
 
     private func hoverBegan(at rect: NSRect, delay: TimeInterval) {
         guard pendingShow == nil else { return }
-        if popover.isShown && anchor.frame == rect { return }
+        if isOpen && anchorRect == rect { return }
         let work = DispatchWorkItem { [weak self] in
             guard let self else { return }
             self.pendingShow = nil
@@ -392,14 +379,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     }
 
     private func showPopover(at rect: NSRect) {
-        if !popover.isShown { beginDetail() }
+        if !isOpen { beginDetail() }
         updatePanel()
         refreshLoginBox()
-        anchor.setFrame(rect, display: false)
-        anchor.orderFrontRegardless()
-        guard let view = anchor.contentView else { return }
-        popover.show(relativeTo: view.bounds, of: view, preferredEdge: .minY)
-        panel.window?.acceptsMouseMovedEvents = true
+        anchorRect = rect
+        window.show(below: rect)
     }
 
     // Leaving the item or the popover closes it, unless the pointer moved from one to the other.
@@ -410,7 +394,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             self.pendingClose = nil
             if self.pinned { return }
             let p = NSEvent.mouseLocation
-            if self.anchor.frame.contains(p) || (self.panel.window?.frame.contains(p) ?? false) { return }
+            if self.anchorRect.contains(p) || self.window.frame.contains(p) { return }
             self.closePopover()
         }
         pendingClose = work
@@ -421,12 +405,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         pendingShow?.cancel()
         pendingShow = nil
         pinned = false
-        popover.close()
-    }
-
-    func popoverDidClose(_ notification: Notification) {
-        pinned = false
-        anchor.orderOut(nil)
+        guard isOpen else { return }
+        window.orderOut(nil)
         panel.showStats()
         endDetail()
     }

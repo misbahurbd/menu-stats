@@ -160,6 +160,7 @@ MenuStats is a small AppKit app in plain Swift, with no third-party code.
 | [`Sources/MenuBarImage.swift`](Sources/MenuBarImage.swift) | Draws the menu bar item: gauges, labels and values |
 | [`Sources/StatsView.swift`](Sources/StatsView.swift) | Draws the popover: headers, bars, charts, values and controls |
 | [`Sources/SettingsView.swift`](Sources/SettingsView.swift) | The popover's settings page |
+| [`Sources/PanelWindow.swift`](Sources/PanelWindow.swift) | The rounded panel the popover opens in, below the menu bar item |
 
 - **Every 2 seconds** (every second while the popover is open): **CPU** from `host_statistics`, **memory** from `host_statistics64`, **network** from one small `sysctl` per active Wi-Fi or Ethernet interface. Together they take about 15 µs.
 - **Disk space** comes from `statfs` every 10 seconds; the purgeable part is slower to read (about 5 ms), so it's read once a minute.

@@ -169,23 +169,12 @@ func popoverContent(_ snapshot: StatsView.Snapshot, _ appearance: NSAppearance, 
     return rep
 }
 
-// Popover chrome (shadow, rounded body, arrow) around the content, arrow pointing at arrowX.
-func popover(_ snapshot: StatsView.Snapshot, _ appearance: NSAppearance, top: CGFloat, centerX: CGFloat, arrowX: CGFloat?,
-             settings: Bool = false) {
+// Panel chrome (shadow, rounded body) around the content, its top edge at `top`.
+func panelShot(_ snapshot: StatsView.Snapshot, _ appearance: NSAppearance, top: CGFloat, centerX: CGFloat, settings: Bool = false) {
     let isDark = appearance.name == .darkAqua
     let content = popoverContent(snapshot, appearance, settings: settings)
-    let arrowH: CGFloat = 9, arrowW: CGFloat = 20
-    let body = NSRect(x: centerX - content.size.width / 2, y: top + arrowH, width: content.size.width, height: content.size.height)
-    let path = NSBezierPath(roundedRect: body, xRadius: 12, yRadius: 12)
-    if let arrowX {
-    let ax = min(max(arrowX, body.minX + 24), body.maxX - 24)
-    let arrow = NSBezierPath()
-    arrow.move(to: NSPoint(x: ax - arrowW / 2, y: body.minY + 0.5))
-    arrow.curve(to: NSPoint(x: ax, y: top), controlPoint1: NSPoint(x: ax - 4, y: body.minY), controlPoint2: NSPoint(x: ax - 2, y: top))
-    arrow.curve(to: NSPoint(x: ax + arrowW / 2, y: body.minY + 0.5), controlPoint1: NSPoint(x: ax + 2, y: top), controlPoint2: NSPoint(x: ax + 4, y: body.minY))
-    arrow.close()
-    path.append(arrow)
-    }
+    let body = NSRect(x: centerX - content.size.width / 2, y: top, width: content.size.width, height: content.size.height)
+    let path = NSBezierPath(roundedRect: body, xRadius: StatsView.cornerRadius, yRadius: StatsView.cornerRadius)
 
     NSGraphicsContext.saveGraphicsState()
     let shadow = NSShadow()
@@ -217,7 +206,7 @@ for (appearance, suffix) in [(light, "light"), (dark, "dark")] {
             menuBar(bar, dark: isDark)
             let start = trailingItems(bar, clock: "Fri 27 Nov  10:30")
             let item = statusItem(typical.metrics, maxX: start - 10, in: bar, highlighted: true)
-            popover(typical.snapshot, appearance, top: bar.maxY + 3, centerX: item.midX - 40, arrowX: item.midX)
+            panelShot(typical.snapshot, appearance, top: bar.maxY + 6, centerX: item.midX)
         }
     }
 }
@@ -262,7 +251,7 @@ for (name, settings, height) in [("themes.png", false, 560.0), ("settings.png", 
                 NSGraphicsContext.saveGraphicsState()
                 rect.clip()
                 wallpaper(rect, dark: i == 1)
-                popover(typical.snapshot, appearance, top: 21, centerX: rect.midX, arrowX: nil, settings: settings)
+                panelShot(typical.snapshot, appearance, top: 30, centerX: rect.midX, settings: settings)
                 NSGraphicsContext.restoreGraphicsState()
             }
         }

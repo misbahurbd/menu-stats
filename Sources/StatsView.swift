@@ -1,6 +1,7 @@
 import AppKit
 
-// The popover's content, drawn by hand so it stays light. Every section is built from the same parts:
+// The panel's content, drawn by hand so it stays light. Each section is a rounded card built from the
+// same parts:
 //   header   symbol, title, a bar for how full it is (in one column across sections), and on the right
 //            the share in use ("42% used") in its level color
 //   chart    activity over the last two minutes, for CPU and network
@@ -30,6 +31,7 @@ final class StatsView: NSView {
     }
 
     static let width: CGFloat = 352
+    static let cornerRadius: CGFloat = 14
 
     var snapshot = Snapshot() { didSet { if !showingSettings { needsDisplay = true } } }
     var preferences = Preferences() {
@@ -93,12 +95,14 @@ final class StatsView: NSView {
     private lazy var quitButton = footerButton("Quit", action: #selector(quitTapped))
 
     private let width = StatsView.width
-    private let pad: CGFloat = 16
+    private let pad: CGFloat = 18  // content inset: card margin + card padding
+    private let margin: CGFloat = 8  // cards and footer from the panel's edge
+    private let cardPad: CGFloat = 10
     private var inner: CGFloat { width - pad * 2 }
-    private let top: CGFloat = 12
+    private let top: CGFloat = 8
     private let chartH: CGFloat = 30
     private let barH: CGFloat = 6
-    private let footerH: CGFloat = 24 + 12  // buttons, bottom margin
+    private let footerH: CGFloat = 24 + 10  // buttons, bottom margin
     private var contentH: CGFloat = 0  // everything above the footer
     private var measuring = false  // when set, the drawing helpers only advance y
 
@@ -159,6 +163,15 @@ final class StatsView: NSView {
     override func mouseExited(with event: NSEvent) { onExit() }
 
     override func draw(_ dirtyRect: NSRect) {
+        // The menu material alone lets a bright window behind wash out the text, so a wash of the window
+        // color goes over it; a hairline edge separates the panel from what's behind, as system panels do.
+        NSColor.windowBackgroundColor.withAlphaComponent(0.6).setFill()
+        NSBezierPath(roundedRect: bounds, xRadius: Self.cornerRadius, yRadius: Self.cornerRadius).fill()
+        let edge = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: Self.cornerRadius - 0.5,
+                                yRadius: Self.cornerRadius - 0.5)
+        edge.lineWidth = 1
+        NSColor.labelColor.withAlphaComponent(0.12).setStroke()
+        edge.stroke()
         if !showingSettings { _ = drawContent() }
     }
 
@@ -169,73 +182,90 @@ final class StatsView: NSView {
         let s = snapshot
         let shown = preferences.sections
         var y = top
-        var any = false
-        func next() {
-            if any { divider(&y) }
-            any = true
-        }
 
         if shown.contains(.cpu) {
-            next()
-            let cpu = s.cpuUser + s.cpuSystem
-            header(&y, symbol: "cpu", title: "CPU", value: s.cpuReady ? Format.percent(cpu) : "–", suffix: "used",
-                   level: s.cpuReady ? .cpu(cpu) : .normal)
-            chart(&y, s.cpuHistory)
-            if shown.contains(.cores) { coreStrip(&y, s.cores, count: s.coreCount) }
-            cells(&y, [Cell("User", s.cpuReady ? Format.percent(s.cpuUser) : "–"),
-                       Cell("System", s.cpuReady ? Format.percent(s.cpuSystem) : "–"),
-                       Cell("Load", String(format: "%.2f", s.load))])
-            cells(&y, [Cell("Thermal", Format.thermal(s.thermal), level: .thermal(s.thermal)),
-                       Cell("Uptime", Format.duration(minutes: Int(s.uptime / 60))),
-                       Cell("Cores", "\(s.coreCount)")])
+            card(&y) { y in
+                let cpu = s.cpuUser + s.cpuSystem
+                header(&y, symbol: "cpu", title: "CPU", value: s.cpuReady ? Format.percent(cpu) : "–", suffix: "used",
+                       level: s.cpuReady ? .cpu(cpu) : .normal)
+                chart(&y, s.cpuHistory)
+                if shown.contains(.cores) { coreStrip(&y, s.cores, count: s.coreCount) }
+                cells(&y, [Cell("User", s.cpuReady ? Format.percent(s.cpuUser) : "–"),
+                           Cell("System", s.cpuReady ? Format.percent(s.cpuSystem) : "–"),
+                           Cell("Load", String(format: "%.2f", s.load))])
+                cells(&y, [Cell("Thermal", Format.thermal(s.thermal), level: .thermal(s.thermal)),
+                           Cell("Uptime", Format.duration(minutes: Int(s.uptime / 60))),
+                           Cell("Cores", "\(s.coreCount)")])
+            }
         }
 
         if shown.contains(.memory) {
-            next()
-            // Colored by memory pressure, not by how full it is.
-            let mem = s.memTotal > 0 ? s.memUsed / s.memTotal : 0
-            let level = Level.memory(pressure: s.pressure)
-            header(&y, symbol: "memorychip", title: "Memory", value: Format.percent(mem), suffix: "used", level: level, bar: mem)
-            cells(&y, [Cell("Used", Format.bytes(s.memUsed, binary: true)),
-                       Cell("Available", Format.bytes(s.memTotal - s.memUsed, binary: true)),
-                       Cell("Total", Format.bytes(s.memTotal, binary: true))])
-            cells(&y, [Cell("Pressure", Format.pressure(s.pressure), level: level),
-                       Cell("Swap", Format.bytes(s.swap, binary: true))])
+            card(&y) { y in
+                // Colored by memory pressure, not by how full it is.
+                let mem = s.memTotal > 0 ? s.memUsed / s.memTotal : 0
+                let level = Level.memory(pressure: s.pressure)
+                header(&y, symbol: "memorychip", title: "Memory", value: Format.percent(mem), suffix: "used", level: level, bar: mem)
+                cells(&y, [Cell("Used", Format.bytes(s.memUsed, binary: true)),
+                           Cell("Available", Format.bytes(s.memTotal - s.memUsed, binary: true)),
+                           Cell("Total", Format.bytes(s.memTotal, binary: true))])
+                cells(&y, [Cell("Pressure", Format.pressure(s.pressure), level: level),
+                           Cell("Swap", Format.bytes(s.swap, binary: true))])
+            }
         }
 
         if shown.contains(.disk) {
-            next()
-            // The startup disk, available as Finder counts it.
-            let disk = s.diskTotal > 0 ? s.diskUsed / s.diskTotal : 0
-            header(&y, symbol: "internaldrive", title: "Disk", value: s.diskTotal > 0 ? Format.percent(disk) : "–", suffix: "used",
-                   level: .disk(disk), bar: disk)
-            cells(&y, [Cell("Used", Format.bytes(s.diskUsed)),
-                       Cell("Available", Format.bytes(s.diskTotal - s.diskUsed)),
-                       Cell("Total", Format.bytes(s.diskTotal))])
-            cells(&y, [Cell("Read", Format.rate(s.diskRead)), Cell("Write", Format.rate(s.diskWrite))])
+            card(&y) { y in
+                // The startup disk, available as Finder counts it.
+                let disk = s.diskTotal > 0 ? s.diskUsed / s.diskTotal : 0
+                header(&y, symbol: "internaldrive", title: "Disk", value: s.diskTotal > 0 ? Format.percent(disk) : "–", suffix: "used",
+                       level: .disk(disk), bar: disk)
+                cells(&y, [Cell("Used", Format.bytes(s.diskUsed)),
+                           Cell("Available", Format.bytes(s.diskTotal - s.diskUsed)),
+                           Cell("Total", Format.bytes(s.diskTotal))])
+                cells(&y, [Cell("Read", Format.rate(s.diskRead)), Cell("Write", Format.rate(s.diskWrite))])
+            }
         }
 
         if shown.contains(.network) {
-            next()
-            // Download above the line, upload below, on one scale.
-            let peak = s.netHistory.peak
-            header(&y, symbol: "network", title: "Network", value: nil, suffix: nil, level: .normal)
-            mirrorChart(&y, s.netHistory, scale: max(peak, 100_000))
-            cells(&y, [Cell("↓ Down", Format.rate(s.netDown)), Cell("↑ Up", Format.rate(s.netUp)),
-                       Cell("Peak", Format.rate(s.netHistory.points.isEmpty ? nil : peak))])
+            card(&y) { y in
+                // Download above the line, upload below, on one scale.
+                let peak = s.netHistory.peak
+                header(&y, symbol: "network", title: "Network", value: nil, suffix: nil, level: .normal)
+                mirrorChart(&y, s.netHistory, scale: max(peak, 100_000))
+                cells(&y, [Cell("↓ Down", Format.rate(s.netDown)), Cell("↑ Up", Format.rate(s.netUp)),
+                           Cell("Peak", Format.rate(s.netHistory.points.isEmpty ? nil : peak))])
+            }
         }
 
         if showsBattery && shown.contains(.battery) {
-            next()
-            let b = s.battery
-            let level = b.map { Level.battery($0.charge, charging: $0.charging) } ?? .normal
-            header(&y, symbol: batterySymbol(b), title: "Battery", value: b.map { Format.percent($0.charge) } ?? "–", suffix: nil,
-                   level: level, bar: b?.charge ?? 0)
-            cells(&y, [Cell("Status", b?.summary ?? "–", span: 2), Cell("Cycles", b?.cycles.map { "\($0)" } ?? "–")])
+            card(&y) { y in
+                let b = s.battery
+                let level = b.map { Level.battery($0.charge, charging: $0.charging) } ?? .normal
+                header(&y, symbol: batterySymbol(b), title: "Battery", value: b.map { Format.percent($0.charge) } ?? "–",
+                       suffix: nil, level: level, bar: b?.charge ?? 0)
+                cells(&y, [Cell("Status", b?.summary ?? "–", span: 2), Cell("Cycles", b?.cycles.map { "\($0)" } ?? "–")])
+            }
         }
 
-        if any { divider(&y) }
-        return y
+        return y + 2
+    }
+
+    // One section on a soft rounded card. The body is measured first, so the card is drawn under it.
+    private func card(_ y: inout CGFloat, _ body: (inout CGFloat) -> Void) {
+        let start = y
+        var end = y + cardPad
+        let wasMeasuring = measuring
+        measuring = true
+        body(&end)
+        measuring = wasMeasuring
+        let rect = NSRect(x: margin, y: start, width: width - margin * 2, height: end - start + cardPad - 4)
+        if !measuring {
+            NSColor.labelColor.withAlphaComponent(0.05).setFill()
+            NSBezierPath(roundedRect: rect, xRadius: 10, yRadius: 10).fill()
+            var inner = start + cardPad
+            body(&inner)
+        }
+        y = rect.maxY + 6
     }
 
     private func batterySymbol(_ b: Battery?) -> String {
@@ -259,7 +289,7 @@ final class StatsView: NSView {
         .font: NSFont.systemFont(ofSize: 11), .foregroundColor: NSColor.secondaryLabelColor]
     private static let cellLabelAttrs: [NSAttributedString.Key: Any] = [
         .font: NSFont.systemFont(ofSize: 11), .foregroundColor: NSColor.secondaryLabelColor]
-    private static let cellValueFont = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .medium)
+    private static let cellValueFont = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .semibold)
     private static let axisAttrs: [NSAttributedString.Key: Any] = [
         .font: NSFont.systemFont(ofSize: 9, weight: .medium), .foregroundColor: NSColor.tertiaryLabelColor]
 
@@ -346,7 +376,7 @@ final class StatsView: NSView {
     // Fills the chart's rounded background and clips to it; the caller restores the graphics state.
     private func chartBackground(_ rect: NSRect) {
         let path = NSBezierPath(roundedRect: rect, xRadius: 5, yRadius: 5)
-        NSColor.labelColor.withAlphaComponent(0.04).setFill()
+        NSColor.labelColor.withAlphaComponent(0.035).setFill()
         path.fill()
         NSGraphicsContext.saveGraphicsState()
         path.addClip()
@@ -420,37 +450,25 @@ final class StatsView: NSView {
         }
     }
 
-    // Up to three "label  value" pairs on one line, in fixed columns with the values right-aligned,
-    // so they line up from row to row and section to section.
+    // Up to three "label value" pairs on one line, each starting at a fixed column so rows line up.
     private func cells(_ y: inout CGFloat, _ items: [Cell]) {
         let rowY = y
         y += 15 + 4
         guard !measuring else { return }
-        let column = inner / 3, gutter: CGFloat = 14
+        let column = inner / 3
         var c = 0
         for item in items {
             let x = pad + CGFloat(c) * column
-            let end = x + column * CGFloat(item.span) - (c + item.span < 3 ? gutter : 0)
             (item.label as NSString).draw(at: NSPoint(x: x, y: rowY), withAttributes: Self.cellLabelAttrs)
             let labelEnd = x + (item.label as NSString).size(withAttributes: Self.cellLabelAttrs).width
             let attrs: [NSAttributedString.Key: Any] = [.font: Self.cellValueFont, .foregroundColor: item.level.color(.labelColor)]
-            let vw = (item.value as NSString).size(withAttributes: attrs).width
-            (item.value as NSString).draw(at: NSPoint(x: max(end - vw, labelEnd + 5), y: rowY), withAttributes: attrs)
+            (item.value as NSString).draw(at: NSPoint(x: labelEnd + 5, y: rowY), withAttributes: attrs)
             c += item.span
         }
     }
-
-    private func divider(_ y: inout CGFloat) {
-        y += 5
-        if !measuring {
-            NSColor.separatorColor.setFill()
-            NSRect(x: pad, y: y, width: inner, height: 1).fill()
-        }
-        y += 1 + 9
-    }
 }
 
-// The popover's window is never key (the app stays in the background), so take the first click.
+// The panel is never key (the app stays in the background), so take the first click.
 final class FirstClickButton: NSButton {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }
