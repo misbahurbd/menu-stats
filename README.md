@@ -4,8 +4,8 @@
 
 # MenuStats
 
-**CPU, RAM and disk in one compact macOS menu bar item.**<br>
-Hover it to see the last minute of history. Free, open source, and well under 1% CPU.
+**CPU, memory and disk in one compact macOS menu bar item.**<br>
+Hover it for CPU, memory, disk, network and battery details. Free, open source, and about 0.3% CPU.
 
 [![Download](https://img.shields.io/github/v/release/misbahurbd/menu-stats?label=download&color=2ea44f)](https://github.com/misbahurbd/menu-stats/releases/latest)
 [![macOS 12+](https://img.shields.io/badge/macOS-12%2B-000000?logo=apple&logoColor=white)](#install)
@@ -14,20 +14,20 @@ Hover it to see the last minute of history. Free, open source, and well under 1%
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/hero-dark.png">
-  <img src="docs/images/hero-light.png" width="640" alt="The MenuStats item in the macOS menu bar, with its popover open showing CPU and memory charts and disk usage">
+  <img src="docs/images/hero-light.png" width="640" alt="The MenuStats item in the macOS menu bar, with its popover open showing CPU, memory, disk, network and battery">
 </picture>
 
 </div>
 
 ## Features
 
-- **Three readings in one item.** CPU busy %, RAM used and disk free, each with a slim gauge, without filling your menu bar.
-- **Warns before trouble.** A gauge turns orange at 75% and red at 90%, so you see memory or disk running out before your Mac slows down.
-- **Hover for details.** A popover shows the last 60 seconds of CPU and memory, the user/system split, load average, swap, memory pressure and disk use.
+- **Three readings in one item.** CPU, memory and disk, each as the share in use with a slim gauge that matches the number, without filling your menu bar.
+- **Warns before trouble.** A gauge turns orange or red only when it's worth acting on: busy CPU, memory pressure, or a nearly full disk.
+- **Hover for details.** A popover shows two minutes of CPU history, per-core load, memory pressure and swap, disk read/write, network speed, battery state and cycle count. Every capacity reads the same way: used, available, total.
 - **Click to keep it open.** It stays until you click elsewhere, with Activity Monitor and Quit buttons and an "Open at login" switch.
 - **Light and dark.** It follows your menu bar and system appearance.
 - **Works on every display.** It hovers and opens on whichever screen you use.
-- **Light on your Mac.** Three system calls a second, redraws only when a number changes, and pauses while the screen sleeps.
+- **Light on your Mac.** About 0.3% of one core and 15 MB of memory. It reads every 2 seconds, redraws only when a number changes, reads popover-only details only while the popover is open, and pauses while the screen sleeps.
 - **Private.** No network access, no analytics, and it needs no permissions.
 
 ## Install
@@ -64,18 +64,20 @@ Click MenuStats in the menu bar, untick **Open at login**, click **Quit**, then 
 
 ## Usage
 
-Each reading has a gauge on its left and a small label over its value.
+Each reading has a gauge on its left and a small label over its value. All three show how much is in use, so 80% always means 80% full.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/states-dark.png">
   <img src="docs/images/states-light.png" width="520" alt="The MenuStats item when idle, while building, and during a heavy test run, with its gauges turning orange and red">
 </picture>
 
-| Gauge colour | Meaning |
-| --- | --- |
-| Normal | Below 75% |
-| Orange | 75% or more: worth keeping an eye on |
-| Red | 90% or more: close to the limit |
+| Reading | Orange: worth a look | Red: near the limit |
+| --- | --- | --- |
+| CPU | 75% busy | 90% busy |
+| RAM | Memory pressure "warning" | Memory pressure "critical" |
+| DISK | 90% full | 95% full |
+
+RAM follows memory pressure rather than the percentage, because macOS deliberately fills spare memory with cached files: 85% used with normal pressure is healthy.
 
 - **Hover** over the item to open the popover. It closes when the pointer leaves, and you can move onto it without it closing.
 - **Click** the item to keep the popover open. Click anywhere else, or click the item again, to close it.
@@ -87,16 +89,18 @@ Each reading has a gauge on its left and a small label over its value.
 
 ## What the numbers mean
 
-| Reading | What it shows | Matches |
-| --- | --- | --- |
-| **CPU** | How busy all cores are together over the last second, from 0 to 100% | Activity Monitor's CPU load |
-| **RAM** | Memory in use: app memory, wired and compressed | Activity Monitor's "Memory Used" |
-| **DISK** | Free space on your startup disk, including space macOS can free up | Finder's "available" |
-| **Load** | Average number of tasks running or waiting over the last minute; above your core count means work is queuing | `uptime` |
-| **Swap** | Memory written to disk because RAM is full; growing swap makes your Mac slow | Activity Monitor's "Swap Used" |
-| **Pressure** | How hard macOS is working to find memory: normal, warning or critical | Activity Monitor's memory pressure graph |
+Every section of the popover is laid out the same way: a title with the share in use, a bar (for how full something is) or a chart (for activity over the last two minutes), and labelled values underneath. Capacities always read **Used**, **Available** and **Total**, and used + available = total.
 
-RAM uses binary gigabytes (GiB), as Activity Monitor does. Disk uses decimal gigabytes, as Finder does.
+| Section | Values | Matches |
+| --- | --- | --- |
+| **CPU** | Share of all cores busy; **User** and **System** split it by who asked for the work. One small gauge per core shows a single busy core. **Load average** is the number of tasks running or waiting over the last minute: above your core count, work is queuing | Activity Monitor's CPU load, `uptime` |
+| | **Thermal** is macOS's thermal state: at "Serious" or "Critical" your Mac slows itself down to cool. **Uptime** includes time asleep | `uptime` |
+| **Memory** | **Used** is app memory, wired and compressed memory. **Available** is the rest, cached files included. **Pressure** is how hard macOS is working to find memory, and **Swap** is memory written to disk because RAM is full: growing swap makes your Mac slow | Activity Monitor's Memory tab |
+| **Disk** | Space on your startup disk, counting space macOS can free up (purgeable) as available. **Read** and **Write** are current disk activity across all disks | Finder's "available" |
+| **Network** | **Download** and **Upload** speed over Wi-Fi and Ethernet; the chart shows download above the line and upload below, and **Peak** is the top of its scale | Activity Monitor's Network tab |
+| **Battery** | Charge, status, time until full or empty, and **Cycles**, the charge cycle count. Shown only on Macs with a battery | System Information |
+
+Memory uses binary gigabytes (GiB), as Activity Monitor does. Disk and network use decimal units, as Finder does.
 
 ## Troubleshooting
 
@@ -122,7 +126,7 @@ Rest the pointer on the item for a moment; it opens after a quarter of a second,
 <details>
 <summary><b>The numbers differ from another app</b></summary>
 
-Tools count memory and disk in different ways. MenuStats matches Activity Monitor for CPU and RAM and Finder for disk; see [What the numbers mean](#what-the-numbers-mean).
+Tools count memory and disk in different ways. MenuStats matches Activity Monitor for CPU and memory and Finder for disk; see [What the numbers mean](#what-the-numbers-mean). Activity Monitor shows network speed per process and in packets as well; MenuStats counts bytes on Wi-Fi and Ethernet only, so VPN and virtual machine traffic isn't counted twice.
 </details>
 
 ## How it works
@@ -132,15 +136,19 @@ MenuStats is a small AppKit app in plain Swift, with no third-party code.
 | File | Role |
 | --- | --- |
 | [`Sources/main.swift`](Sources/main.swift) | Starts the app as a menu bar-only (accessory) app |
-| [`Sources/AppDelegate.swift`](Sources/AppDelegate.swift) | Reads the numbers every second, keeps the history, handles hover, click and "Open at login" |
+| [`Sources/AppDelegate.swift`](Sources/AppDelegate.swift) | Schedules readings, keeps the history, handles hover, click and "Open at login" |
+| [`Sources/Sampler.swift`](Sources/Sampler.swift) | Reads the numbers from the system |
+| [`Sources/Model.swift`](Sources/Model.swift) | Warning levels, chart history, and how numbers are written |
 | [`Sources/MenuBarImage.swift`](Sources/MenuBarImage.swift) | Draws the menu bar item: gauges, labels and values |
-| [`Sources/StatsView.swift`](Sources/StatsView.swift) | Draws the popover: charts, bars, captions and controls |
+| [`Sources/StatsView.swift`](Sources/StatsView.swift) | Draws the popover: headers, bars, charts, values and controls |
 
-- **CPU** comes from `host_statistics(HOST_CPU_LOAD_INFO)`, **RAM** from `host_statistics64(HOST_VM_INFO64)`, and **disk** from `statfs`. Together they take about a microsecond a second.
-- **Purgeable disk space** is slower to read (about 5 ms), so it's read once a minute.
-- **Swap** and **memory pressure** come from `sysctl`, and only while the popover is open.
+- **Every 2 seconds** (every second while the popover is open): **CPU** from `host_statistics`, **memory** from `host_statistics64`, **network** from one small `sysctl` per active Wi-Fi or Ethernet interface. Together they take about 15 µs.
+- **Disk space** comes from `statfs` every 10 seconds; the purgeable part is slower to read (about 5 ms), so it's read once a minute.
+- **Only while the popover is open:** per-core load (`host_processor_info`), disk read/write (IOKit block storage statistics), swap and load average (`sysctl`), battery (IOKit power sources, updated by notification).
+- **Pushed, not polled:** memory pressure comes from a dispatch source and battery changes from a power source notification, so neither needs a timer.
+- **Redraws:** drawing the menu bar item costs more than all the readings together, so it's redrawn only when a shown number or color changes. A one-point CPU wobble (4%, 5%, 4%) waits up to 10 seconds.
 - **Open at login** is a per-user launch agent in `~/Library/LaunchAgents`, so it works on every supported macOS without signing.
-- **Hover:** on macOS 26, Control Center draws a copy of every menu bar item on each display, so apps no longer get mouse-moved events for their item. MenuStats checks where the pointer is ten times a second instead, a few comparisons each time. It finds clicks on the item through global click events, which need no permission.
+- **Hover:** on macOS 26, Control Center draws a copy of every menu bar item on each display, so apps no longer get mouse-moved events for their item. MenuStats checks where the pointer is instead: ten times a second near the top of a screen, about three times a second elsewhere, a few comparisons each time. It finds clicks on the item through global click events, which need no permission.
 
 ## Build from source
 
